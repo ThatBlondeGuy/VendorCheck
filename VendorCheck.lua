@@ -25,6 +25,14 @@ local SORTS = {
 local NO_DISENCHANT = { [11287] = true, [11288] = true, [11289] = true, [11290] = true,
   [20406] = true, [20407] = true, [20408] = true }
 
+-- Profession and gathering tools, never listed unless asked for. The game's own tool
+-- items (build 1.60.1), plus camp supplies, Thieves' Tools, Salt Shaker, Chef's Knife.
+local TOOLS = {}
+for _, id in ipairs({ 2901, 4470, 4471, 5060, 5956, 6206, 6218, 6219, 6339, 7005, 9149, 10498,
+  11130, 11145, 13503, 15846, 16207, 259229, 260811, 269716, 273636, 285280, 285281 }) do
+  TOOLS[id] = true
+end
+
 local ItemInfo = (C_Item and C_Item.GetItemInfo) or GetItemInfo
 local ItemIcon = (C_Item and C_Item.GetItemIconByID) or GetItemIcon
 local Coins = (C_CurrencyInfo and C_CurrencyInfo.GetCoinTextureString) or GetCoinTextureString
@@ -47,7 +55,8 @@ local function setMode(mode)
 end
 
 -- Items any quest in the log asks for are never offered; each name maps to the
--- quests wanting it. Returns nil while any quest's needs are unknown, plus a warning if fewer quests were read than held.
+-- quests wanting it. Returns nil while any quest's needs are unknown, with the reason
+-- as well when fewer quests could be read than are held.
 local function questItems()
   local wanted, read = {}, 0
   local entries, total = C_QuestLog.GetNumQuestLogEntries()
@@ -59,7 +68,8 @@ local function questItems()
       if not objectives then return nil end
       for _, objective in ipairs(objectives) do
         if objective.type == "item" then
-          local text = objective.text or ""
+          -- Chinese clients write a full-width colon.
+          local text = (objective.text or ""):gsub("\239\188\154", ":")
           local name = text:match("^%s*%d+%s*/%s*%d+%s+(.-)%s*$")
             or text:match("^%s*(.-)%s*:%s*%d+%s*/%s*%d+%s*$")
           if not name or name == "" then return nil end
@@ -71,7 +81,7 @@ local function questItems()
     end
   end
   if total and read < total then
-    return wanted, "Only " .. read .. " of " .. total .. " quests read: check for quest items."
+    return nil, "Only " .. read .. " of " .. total .. " quests read. Open every quest log heading."
   end
   return wanted
 end
@@ -129,17 +139,19 @@ end
 
 local function candidates()
   local found, byKey = {}, {}
-  local quest, warning = questItems()
-  if not quest then return found, true end
+  local quest, why = questItems()
+  if not quest then return found, true, why end
   for bag = 0, NUM_TOTAL_EQUIPPED_BAG_SLOTS or NUM_BAG_SLOTS or 4 do
     for slot = 1, C_Container.GetContainerNumSlots(bag) do
       local held = C_Container.GetContainerItemInfo(bag, slot)
       if held and held.hyperlink and not held.hasNoValue and not db.never[held.itemID] then
         local link, bound = held.hyperlink, held.isBound == true
-        local name, _, quality, _, _, _, _, _, equip, _, sell, classID = ItemInfo(link)
+        local name, _, quality, _, _, _, _, _, equip, _, sell, classID, subclassID = ItemInfo(link)
+        -- Fishing poles are weapons of subclass 20.
+        local tool = TOOLS[held.itemID] or (classID == 2 and subclassID == 20)
         -- Quest items are left alone, as are auctionable items better than blue.
         if name and quality and (bound or quality <= 3) and classID and classID ~= 12
-          and sell and sell > 0 then
+          and sell and sell > 0 and (db.listTools or not tool) then
           local key = (bound and "bound " or "") .. link
           local entry = byKey[key]
           if not entry then
@@ -151,7 +163,7 @@ local function candidates()
           end
           entry.count = entry.count + (held.stackCount or 1)
           entry.slots[#entry.slots + 1] = { bag = bag, slot = slot, link = link,
-            count = held.stackCount, bound = bound }
+            count = held.stackCount, bound = bound, name = name, tool = tool }
         end
       end
     end
@@ -206,7 +218,7 @@ local function candidates()
     return byDefault(a, b)
   end)
   table.sort(held, function(a, b) return a.key < b.key end)
-  return list, false, warning, held
+  return list, false, nil, held
 end
 
 local function stopSelling()
@@ -226,8 +238,13 @@ local function sellNext()
   local job = table.remove(queue, 1)
   if job then
     local held = C_Container.GetContainerItemInfo(job.bag, job.slot)
-    if held and held.hyperlink == job.link and held.stackCount == job.count
-      and not held.isLocked and (held.isBound == true) == job.bound and not db.never[held.itemID] then
+    -- A quest may have been taken since the click, so look again before every sale.
+    local wanted = questItems()
+    if not wanted then
+      queue = {}
+    elseif held and held.hyperlink == job.link and held.stackCount == job.count
+      and not held.isLocked and (held.isBound == true) == job.bound and not db.never[held.itemID]
+      and not wanted[job.name] and (db.listTools or not job.tool) then
       C_Container.UseContainerItem(job.bag, job.slot)
     end
   end
@@ -462,7 +479,7 @@ end
 
 function refresh()
   if not window or not window:IsShown() then return end
-  local list, blocked, warning, held = candidates()
+  local list, blocked, why, held = candidates()
   held = held or {}
   local shown, keys = {}, {}
   -- Quest items follow the rows for sale and don't count against the row limit.
@@ -519,10 +536,9 @@ function refresh()
     settledAt = GetTime() + SETTLE
   end
   if window.armed ~= shownKey then window.armed = nil end
-  window.empty:SetText(blocked and "Quest log still loading, so nothing is offered yet."
+  window.empty:SetText(blocked and (why or "Quest log still loading, so nothing is offered yet.")
     or #shown == 0 and #held == 0 and "Nothing worth vendoring right now." or "")
-  window.note:SetText(warning and ("|cffff4040" .. warning .. "|r")
-    or window.armed and "|cffff4040" .. (valuableShown() and "Includes soulbound, blue or better items."
+  window.note:SetText(window.armed and "|cffff4040" .. (valuableShown() and "Includes soulbound, blue or better items."
       or "Click Sell again to confirm.") .. "|r"
     or "Red: vendor pays less. Auction fees not counted.")
   window.percent:SetText(db.minTotal > 0
@@ -636,7 +652,11 @@ end
 
 function open(evenIfEmpty)
   if not merchantOpen or db.mode == "off" or dismissed then return end
-  if not evenIfEmpty and db.mode ~= "always" and #candidates() == 0 then return end
+  if not evenIfEmpty and db.mode ~= "always" then
+    local list, _, why = candidates()
+    -- A reason means the player can fix it, so the window opens to say so.
+    if #list == 0 and not why then return end
+  end
   if not window then makeWindow() end
   window:ClearAllPoints()
   window:SetPoint("TOPLEFT", MerchantFrame, "BOTTOMLEFT", 0, -34)
@@ -655,8 +675,8 @@ end
 -- Says whether the window would open now, so staying hidden never looks broken.
 local function status()
   if db.mode == "off" then return "Off. It won't open at vendors." end
-  local list, blocked = candidates()
-  if blocked then return "On. Waiting for your quest log to load." end
+  local list, blocked, why = candidates()
+  if blocked then return "On. " .. (why or "Waiting for your quest log to load.") end
   if db.mode == "always" then
     return "Always opens at vendors. " .. (#list == 0 and "Nothing in your bags qualifies right now."
       or #list .. " item(s) qualify right now.")
@@ -676,6 +696,7 @@ local function refreshOptions()
   options.status:SetText(status())
   options.mode:GenerateMenu()
   options.confirm:GenerateMenu()
+  options.tools:GenerateMenu()
   options.near:SetText("Disenchant icon: from " .. db.near .. "% of the vendor price")
   options.nearHint:SetText(hasBuddy()
     and "Lit when disenchanting is worth more than the vendor price, dim when it is close."
@@ -821,24 +842,28 @@ local function makeOptions()
     { "always", "Always" },
     { "valuable", "Only for soulbound or blue and up" } },
     function() return db.confirm end, function(value) db.confirm = value refreshOptions() end)
+  options.tools = dropdown(-262, "Tools and fishing poles:", {
+    { false, "Never list" },
+    { true, "List like other items" } },
+    function() return db.listTools end, function(value) db.listTools = value changed() end)
 
   local heading = text(options, "GameFontNormal", "LEFT")
-  heading:SetPoint("TOPLEFT", 16, -262)
+  heading:SetPoint("TOPLEFT", 16, -302)
   heading:SetText("Ignored items (never listed or sold by VendorCheck)")
   local drop = button(options, "Drag an item here to ignore it", 360, ignoreFromCursor)
   drop:SetHeight(32)
-  drop:SetPoint("TOPLEFT", 16, -282)
+  drop:SetPoint("TOPLEFT", 16, -322)
   drop:SetScript("OnReceiveDrag", ignoreFromCursor)
 
   local scroll = CreateFrame("ScrollFrame", nil, options, "UIPanelScrollFrameTemplate")
-  scroll:SetPoint("TOPLEFT", 16, -324)
-  scroll:SetSize(370, 140)
+  scroll:SetPoint("TOPLEFT", 16, -364)
+  scroll:SetSize(370, 100)
   options.list = CreateFrame("Frame", nil, scroll)
   options.list:SetSize(360, 1)
   scroll:SetScrollChild(options.list)
   options.rows = {}
   options.empty = text(options, "GameFontDisable", "LEFT")
-  options.empty:SetPoint("TOPLEFT", 20, -330)
+  options.empty:SetPoint("TOPLEFT", 20, -370)
 
   -- Two clicks, so the whole list isn't lost by accident.
   options.reset = button(options, "Reset list", 180, function()
@@ -889,6 +914,7 @@ events:SetScript("OnEvent", function(self, event)
     if not MODES[db.mode] then db.mode = db.hidden == true and "off" or "auto" end
     db.hidden = db.mode == "off"
     if db.confirm ~= "valuable" then db.confirm = "always" end
+    db.listTools = db.listTools == true
     if not SORTS[db.sortKey] then db.sortKey = nil end
     db.sortDesc = db.sortKey ~= nil and db.sortDesc == true
     makeOptions()

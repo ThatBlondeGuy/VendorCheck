@@ -12,7 +12,7 @@ local order={1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17} for s,id in ipairs(order
 local used={}
 C_Container={GetContainerNumSlots=function() return 24 end,GetContainerItemInfo=function(_,s) return bag[s] end,UseContainerItem=function(_,s) used[#used+1]=bag[s].hyperlink bag[s]=nil end}
 local function id(l) return tonumber(l:sub(2)) end
-function GetItemInfo(l) local i=I[id(l)] return i[1],l,i[2],0,0,0,0,0,id(l)==24 and "INVTYPE_BODY" or "",0,i[3],i[4] end
+SUB={} function GetItemInfo(l) local i=I[id(l)] return i[1],l,i[2],0,0,0,0,0,id(l)==24 and "INVTYPE_BODY" or "",0,i[3],i[4],SUB[id(l)] or 0 end
 function GetCoinTextureString(c) return c.."c" end
 function GetItemIcon() return 1 end
 local cursor,cleared function GetCursorInfo() if cursor then return "item",cursor,"l"..cursor end end function ClearCursor() cleared=true cursor=nil end
@@ -86,7 +86,8 @@ ev("MERCHANT_CLOSED") ev("MERCHANT_SHOW") assert(not w.shown)
 C_QuestLog.GetQuestObjectives=function() return {{type="item",text=" : 0/5"}} end ev("QUEST_LOG_UPDATE") assert(names()=="")
 C_QuestLog.GetQuestObjectives=get ev("QUEST_LOG_UPDATE") assert(names():find("A1"),names())
 -- fewer quests read than held: warn
-C_QuestLog.GetNumQuestLogEntries=function() return 1,3 end ev("QUEST_LOG_UPDATE") assert(w.note.value:find("Only 1 of 3"))
+C_QuestLog.GetNumQuestLogEntries=function() return 1,3 end ev("QUEST_LOG_UPDATE") assert(names()=="" and w.empty.value:find("Only 1 of 3") and not w.sellAll.shown,w.empty.value)
+C_QuestLog.GetNumQuestLogEntries=function() return 1 end ev("QUEST_LOG_UPDATE")
 -- gap colours at the edges
 now=now+1 for k in pairs(bag) do bag[k]=nil end I[11][5]=100 I[12][5]=100.2 put(1,11) put(2,12) ev("BAG_UPDATE_DELAYED")
 assert(w.rows[1].gap.value=="|cff40ff400%|r",w.rows[1].gap.value) assert(w.rows[2].gap.value=="|cffff4040+<1%|r",w.rows[2].gap.value)
@@ -364,4 +365,39 @@ local rowTip={} GameTooltip.AddLine=function(_,v) rowTip[#rowTip+1]=v end w.rows
 -- two quests wanting the same item are both named
 C_QuestLog.GetNumQuestLogEntries=function() return 2 end C_QuestLog.GetInfo=function(i) return {questID=i,title="Quest"..i} end
 GameTooltip.AddLine=function(_,v) lines[#lines+1]=v end ev("QUEST_LOG_UPDATE") local t=hover() assert(t:find("Quest1",1,true) and t:find("Quest2",1,true),t)
+-- 1.10 --------------------------------------------------------------------------
+ev("MERCHANT_CLOSED") C_QuestLog.GetNumQuestLogEntries=function() return 1 end quests={}
+C_QuestLog.GetInfo=function() return {questID=77,title="Cloth Run"} end C_QuestLog.GetQuestObjectives=function() return quests end
+VendorCheckDB={minTotal=0,confirm="valuable"} ev("PLAYER_LOGIN") assert(VendorCheckDB.listTools==false) local o3=VendorCheckOptions
+-- tools by ID, and any fishing pole by its subclass, are never listed unless asked for
+I[2901]={"Mining Pick",1,100,2,100,0} I[100]={"Odd Pole",1,100,2,100,0} SUB[100]=20 I[101]={"Dagger",1,100,2,100,0} SUB[101]=15 I[102]={"Cloth20",1,100,7,100,0} SUB[102]=20
+for k in pairs(bag) do bag[k]=nil end put(1,2901) put(2,100) put(3,101) put(4,102) bag[1].isBound=false
+ev("MERCHANT_SHOW") now=now+1 assert(names()=="Cloth20,Dagger",names())
+bag[1].isBound=true ev("BAG_UPDATE_DELAYED") assert(not names():find("Mining"),"a soulbound tool is protected too") bag[1].isBound=false
+pick(o3.tools,true) assert(VendorCheckDB.listTools==true and names():find("Mining Pick") and names():find("Odd Pole"),names())
+pick(o3.tools,false) assert(not names():find("Mining") and not names():find("Pole"))
+VendorCheckDB={listTools="yes",minTotal=0,confirm="valuable"} ev("PLAYER_LOGIN") assert(VendorCheckDB.listTools==false) VendorCheckDB={listTools=true,minTotal=0,confirm="valuable"} ev("PLAYER_LOGIN") assert(VendorCheckDB.listTools==true)
+-- switching tools to "Never list" mid-sale stops any tool still waiting
+VendorCheckDB={listTools=true,minTotal=0,confirm="valuable"} ev("PLAYER_LOGIN") for k in pairs(bag) do bag[k]=nil end put(1,2901) put(2,2901) put(3,11)
+ev("BAG_UPDATE_DELAYED") now=now+1 used={} w.sellAll.scripts.OnClick() assert(used[1]=="l2901") VendorCheckDB.listTools=false tick() assert(table.concat(used,",")=="l2901,l11",table.concat(used,","))
+-- a quest taken mid-sale protects its item; the rest still sell
+VendorCheckDB={minTotal=0,confirm="valuable"} ev("PLAYER_LOGIN") for k in pairs(bag) do bag[k]=nil end put(1,11) put(2,12) put(3,13) I[11][5]=101 I[12][5]=102 I[13][5]=103
+ev("BAG_UPDATE_DELAYED") now=now+1 assert(names()=="A1,A2,A3",names()) used={}
+w.sellAll.scripts.OnClick() assert(#used==1) quests={{type="item",text="A2: 0/1"}} tick() assert(table.concat(used,",")=="l11,l13",table.concat(used,","))
+-- a quest log that stops being readable mid-sale ends the sale
+quests={} for k in pairs(bag) do bag[k]=nil end put(1,11) put(2,12) put(3,13) ev("BAG_UPDATE_DELAYED") now=now+1 used={}
+w.sellAll.scripts.OnClick() C_QuestLog.GetNumQuestLogEntries=function() return 1,2 end tick() assert(#used==1,#used)
+now=now+1 w.sellAll.scripts.OnClick() tick() assert(#used==1) C_QuestLog.GetNumQuestLogEntries=function() return 1 end
+-- once stopped it does not pick up again when the log comes back
+ev("BAG_UPDATE_DELAYED") for k in pairs(bag) do bag[k]=nil end put(1,11) put(2,12) put(3,13) ev("BAG_UPDATE_DELAYED") now=now+1 used={}
+w.sellAll.scripts.OnClick() C_QuestLog.GetNumQuestLogEntries=function() return 1,2 end tickers[#tickers].f() C_QuestLog.GetNumQuestLogEntries=function() return 1 end tick() assert(#used==1,"resumed: "..#used)
+for k in pairs(bag) do bag[k]=nil end put(1,12) put(2,13)
+-- and a fresh sale works again afterwards
+ev("BAG_UPDATE_DELAYED") now=now+1 used={} w.sellAll.scripts.OnClick() tick() assert(#used==2,#used)
+-- a half-read log opens the window to say why, even in "only when something" mode
+ev("MERCHANT_CLOSED") for k in pairs(bag) do bag[k]=nil end put(1,11) C_QuestLog.GetNumQuestLogEntries=function() return 1,2 end
+ev("MERCHANT_SHOW") assert(w.shown and w.empty.value:find("Only 1 of 2",1,true) and o3 and names()=="") VendorCheckOptions.scripts.OnShow(VendorCheckOptions) assert(VendorCheckOptions.status.value:find("Only 1 of 2",1,true),VendorCheckOptions.status.value)
+C_QuestLog.GetNumQuestLogEntries=function() return 1 end
+-- a Chinese client's full-width colon still protects the item
+quests={{type="item",text="A1\239\188\1540/1"}} ev("QUEST_LOG_UPDATE") assert(names()=="" and w.rows[1].entry.quests,names())
 say("PASS")
