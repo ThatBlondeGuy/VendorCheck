@@ -15,6 +15,7 @@ local function id(l) return tonumber(l:sub(2)) end
 SUB={} function GetItemInfo(l) local i=I[id(l)] return i[1],l,i[2],0,0,0,0,0,id(l)==24 and "INVTYPE_BODY" or "",0,i[3],i[4],SUB[id(l)] or 0 end
 function GetCoinTextureString(c) return c.."c" end
 function GetItemIcon() return 1 end
+function GetItemInfoInstant(i) local d=I[i] if d then return i,"","","",1,d[4],SUB[i] or 0 end end
 local cursor,cleared function GetCursorInfo() if cursor then return "item",cursor,"l"..cursor end end function ClearCursor() cleared=true cursor=nil end
 local combat,openedCategory,registered function InCombatLockdown() return combat end
 Settings={RegisterCanvasLayoutCategory=function(p,n) return {GetID=function() return 7 end,panel=p} end,RegisterAddOnCategory=function() registered=true end,RegisterCanvasLayoutSubcategory=function(parent,page,name) assert(parent.GetID and name=="Never list") subPage=page return {} end,OpenToCategory=function(i) openedCategory=i end}
@@ -34,7 +35,8 @@ local function widget()
   if k=="Show" then return function(s) s.shown=true end end
   if k=="Hide" then return function(s) s.shown=false end end
   if k=="SetHeight" then return function(s,v) rawset(s,"height",v) end end
- if k=="SetEnabled" then return function(s,v) rawset(s,"enabled",v) end end
+ if k=="SetPoint" then return function(s,...) rawset(s,"point",{...}) end end
+  if k=="SetEnabled" then return function(s,v) rawset(s,"enabled",v) end end
   if k=="SetNormalTexture" then return function(s,v) rawset(s,"normal",v) end end
   if k=="SetChecked" then return function(s,v) rawset(s,"checked",v) end end
   if k=="GetChecked" then return function(s) return rawget(s,"checked") end end
@@ -429,4 +431,31 @@ ev("MERCHANT_SHOW") assert(w.shown and w.empty.value:find("Only 1 of 2",1,true) 
 C_QuestLog.GetNumQuestLogEntries=function() return 1 end
 -- a Chinese client's full-width colon still protects the item
 quests={{type="item",text="A1\239\188\1540/1"}} ev("QUEST_LOG_UPDATE") assert(names()=="" and w.rows[1].entry.quests,names())
+-- 1.12: ignored items under the Never list headings, two across; Never list in two columns
+VendorCheckDB={minTotal=0,confirm="valuable"} ev("PLAYER_LOGIN") local o4=VendorCheckOptions
+I[2901]={"Mining Pick",1,100,2,100,0} SUB[2901]=14 I[110]={"Zeal Potion",1,100,0,100,0} SUB[110]=1 I[111]={"Aqua Potion",1,100,0,100,0} SUB[111]=1
+I[112]={"Mid Potion",1,100,0,100,0} SUB[112]=1 I[113]={"Bread",1,100,0,100,0} SUB[113]=5 I[114]={"Odd Use",1,100,0,100,0} SUB[114]=99
+I[115]={"Hearth",1,100,15,100,0} SUB[115]=0
+VendorCheckDB.never={[110]="Zeal Potion",[115]="Hearth",[111]="Aqua Potion",[999999]="Unknown Thing",[113]="Bread",[2901]="Mining Pick",[112]="Mid Potion",[114]="Odd Use"}
+o4.scripts.OnShow(o4)
+local function order() local out={} for _,r in ipairs(o4.rows) do if r.shown then out[#out+1]=r.name.value end end return table.concat(out,",") end
+assert(order()=="Mining Pick,Odd Use,Aqua Potion,Mid Potion,Zeal Potion,Bread,Hearth,Unknown Thing",order())
+local function heads() local out={} for _,h in ipairs(o4.headings) do if h.shown then out[#out+1]=h.value end end return table.concat(out,"|") end
+assert(heads()=="Tools and fishing poles|Consumables|Consumables: Potions|Consumables: Food and drink|Other",heads())
+local function at(i) local p=o4.rows[i].point return p[2]..","..p[3] end
+-- heading 20, row 24: an odd item leaves its line, a pair shares one
+assert(at(1)=="0,-20" and at(2)=="0,-64" and at(3)=="0,-108" and at(4)=="295,-108" and at(5)=="0,-132",at(1).." "..at(2).." "..at(3).." "..at(4).." "..at(5))
+assert(at(6)=="0,-176" and at(7)=="0,-220" and at(8)=="295,-220" and o4.list.height==244,at(6).." "..at(7).." "..tostring(o4.list.height))
+-- removing a row removes that item, not its neighbour, and unused headings are hidden
+o4.rows[4].remove.scripts.OnClick() assert(VendorCheckDB.never[112]==nil and VendorCheckDB.never[111] and VendorCheckDB.never[110])
+VendorCheckDB.never={[113]="Bread"} o4.scripts.OnShow(o4) assert(order()=="Bread" and heads()=="Consumables: Food and drink" and o4.list.height==44,heads())
+VendorCheckDB.never={} o4.scripts.OnShow(o4) assert(order()=="" and heads()=="" and o4.empty.value=="Nothing is ignored." and not o4.reset.shown)
+-- never page: two columns that grow independently
+local pg=VendorCheckNever pg.scripts.OnShow(pg)
+local function ln(key) for _,r in ipairs(pg.lines) do if r.spec.key==key then return r end end end
+local function pos(key) local p=ln(key).point return p[2]..","..(p[3]==0 and 0 or p[3]) end
+assert(pos("tools")=="0,0" and pos("weapon")=="0,-96" and pos("armour")=="300,0" and pos("bag")=="300,-72",pos("weapon").." "..pos("armour"))
+for _,key in ipairs({"use","armour"}) do ln(key).expand.scripts.OnClick() end
+assert(pos("craft")=="0,-"..(3+10)*24 and pos("recipe")=="300,-"..(1+8)*24 and pos("use.potion")=="0,-72",pos("craft").." "..pos("recipe"))
+for _,key in ipairs({"use","armour"}) do ln(key).expand.scripts.OnClick() end
 say("PASS")

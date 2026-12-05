@@ -95,12 +95,13 @@ end
 
 local ItemInfo = (C_Item and C_Item.GetItemInfo) or GetItemInfo
 local ItemIcon = (C_Item and C_Item.GetItemIconByID) or GetItemIcon
+local ItemInstant = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
 local Coins = (C_CurrencyInfo and C_CurrencyInfo.GetCoinTextureString) or GetCoinTextureString
 
 local db, window, dismissed, merchantOpen
 local options, category, open, openOptions
 local queue, ticker = {}, nil
-local neverPage, refreshNever
+local neverPage, refreshNever, refreshOptions
 local settledAt, shownKey = 0, ""
 local refresh
 
@@ -115,18 +116,37 @@ local function setMode(mode)
   db.mode, db.hidden = mode, mode == "off"
 end
 
+local function matches(spec, id, classID, subclassID)
+  if spec.ids and spec.ids[id] then return true end
+  for _, match in ipairs(spec.match) do
+    if match[1] == classID and (match[2] == nil or match[2] == subclassID) then return true end
+  end
+  return false
+end
+
 -- True when the item is of a kind ticked as "never list".
 local function skipped(id, classID, subclassID)
   for key in pairs(db.skip) do
-    local spec = SPECS[key]
-    if spec then
-      if spec.ids and spec.ids[id] then return true end
-      for _, match in ipairs(spec.match) do
-        if match[1] == classID and (match[2] == nil or match[2] == subclassID) then return true end
-      end
-    end
+    if SPECS[key] and matches(SPECS[key], id, classID, subclassID) then return true end
   end
   return false
+end
+
+-- Where an item sits among the kinds, as a sort order and a heading.
+local function groupOf(id)
+  local classID, subclassID
+  if ItemInstant then classID, subclassID = select(6, ItemInstant(id)) end
+  for order, kind in ipairs(KINDS) do
+    if matches(kind, id, classID, subclassID) then
+      for index, child in ipairs(kind.subs or {}) do
+        if matches(child, id, classID, subclassID) then
+          return order * 100 + index, kind.name .. ": " .. child.name
+        end
+      end
+      return order * 100, kind.name
+    end
+  end
+  return 100000, "Other"
 end
 
 -- Items any quest in the log asks for are never offered; each name maps to the
@@ -739,11 +759,19 @@ function open(evenIfEmpty)
   refresh()
 end
 
-local function ignoredIDs()
-  local ids = {}
-  for id in pairs(db.never) do ids[#ids + 1] = id end
-  table.sort(ids, function(a, b) return tostring(db.never[a]) < tostring(db.never[b]) end)
-  return ids
+-- Ignored items in the order of the Never list kinds, then by name.
+local function ignoredItems()
+  local items = {}
+  for id, name in pairs(db.never) do
+    local order, heading = groupOf(id)
+    items[#items + 1] = { id = id, name = tostring(name), order = order, heading = heading }
+  end
+  table.sort(items, function(a, b)
+    if a.order ~= b.order then return a.order < b.order end
+    if a.name ~= b.name then return a.name < b.name end
+    return tostring(a.id) < tostring(b.id)
+  end)
+  return items
 end
 
 -- Says whether the window would open now, so staying hidden never looks broken.
@@ -765,7 +793,7 @@ local function hasBuddy()
   return type(api) == "table" and type(api.GetDisenchantResults) == "function"
 end
 
-local function refreshOptions()
+function refreshOptions()
   if not options then return end
   options.status:SetText(status())
   options.mode:GenerateMenu()
@@ -777,37 +805,55 @@ local function refreshOptions()
   options.rowCount:SetText("Rows shown: " .. db.rows)
   options.minimum:SetText(db.minTotal > 0
     and "Minimum auction value: " .. Coins(db.minTotal) or "Minimum auction value: off")
-  local ids = ignoredIDs()
-  for index, id in ipairs(ids) do
+  local items = ignoredItems()
+  local height, column, group, headings = 0, 0, nil, 0
+  for index, item in ipairs(items) do
+    if item.heading ~= group then
+      group, headings = item.heading, headings + 1
+      if column == 1 then height, column = height + 24, 0 end
+      local title = options.headings[headings]
+      if not title then
+        title = text(options.list, "GameFontNormalSmall", "LEFT", 560)
+        options.headings[headings] = title
+      end
+      title:SetPoint("TOPLEFT", 2, -height - 5)
+      title:SetText(group)
+      title:Show()
+      height = height + 20
+    end
     local row = options.rows[index]
     if not row then
       row = CreateFrame("Frame", nil, options.list)
-      row:SetSize(360, 24)
-      row:SetPoint("TOPLEFT", 0, -(index - 1) * 24)
+      row:SetSize(290, 24)
       row.icon = row:CreateTexture(nil, "ARTWORK")
       row.icon:SetSize(18, 18)
       row.icon:SetPoint("LEFT", 2, 0)
-      row.name = text(row, "GameFontHighlight", "LEFT", 240)
+      row.name = text(row, "GameFontHighlight", "LEFT", 184)
       row.name:SetPoint("LEFT", 26, 0)
-      row.remove = button(row, "Remove", 80, function()
+      row.remove = button(row, "Remove", 70, function()
         db.never[row.id] = nil
         refreshOptions()
         refresh()
       end)
-      row.remove:SetPoint("LEFT", 272, 0)
+      row.remove:SetPoint("LEFT", 214, 0)
       options.rows[index] = row
     end
-    row.id = id
-    row.icon:SetTexture(ItemIcon(id))
-    row.name:SetText(tostring(db.never[id]))
+    row:SetPoint("TOPLEFT", column * 295, -height)
+    row.id = item.id
+    row.icon:SetTexture(ItemIcon(item.id))
+    row.name:SetText(item.name)
     row:Show()
+    if column == 1 then height = height + 24 end
+    column = 1 - column
   end
-  for index = #ids + 1, #options.rows do options.rows[index]:Hide() end
-  options.list:SetHeight(math.max(1, #ids * 24))
-  options.empty:SetText(#ids == 0 and "Nothing is ignored." or "")
+  if column == 1 then height = height + 24 end
+  for index = #items + 1, #options.rows do options.rows[index]:Hide() end
+  for index = headings + 1, #options.headings do options.headings[index]:Hide() end
+  options.list:SetHeight(math.max(1, height))
+  options.empty:SetText(#items == 0 and "Nothing is ignored." or "")
   options.armed = false
   options.reset:SetText("Reset list")
-  options.reset:SetShown(#ids > 0)
+  options.reset:SetShown(#items > 0)
 end
 
 -- A changed setting shows at once, opening the window if something now qualifies.
@@ -876,14 +922,15 @@ local function makeNeverPage()
   scroll:SetPoint("TOPLEFT", 16, -62)
   scroll:SetPoint("BOTTOMRIGHT", -30, 12)
   local content = CreateFrame("Frame", nil, scroll)
-  content:SetSize(420, 1)
+  content:SetSize(600, 1)
   scroll:SetScrollChild(content)
 
   local lines, expanded = {}, {}
-  local function line(spec, parent)
+  local COLUMN = 300
+  local function line(spec, parent, column)
     local row = CreateFrame("Frame", nil, content)
-    row:SetSize(420, 24)
-    row.spec, row.parent = spec, parent
+    row:SetSize(COLUMN - 8, 24)
+    row.spec, row.parent, row.column = spec, parent, column
     if spec.subs then
       row.expand = CreateFrame("Button", nil, row)
       row.expand:SetSize(16, 16)
@@ -902,18 +949,20 @@ local function makeNeverPage()
       if window and window:IsShown() then refresh() else open() end
       refreshNever()
     end)
-    row.label = text(row, parent and "GameFontHighlight" or "GameFontNormal", "LEFT", 340)
+    row.label = text(row, parent and "GameFontHighlight" or "GameFontNormal", "LEFT", COLUMN - indent - 36)
     row.label:SetPoint("LEFT", indent + 28, 0)
     lines[#lines + 1] = row
   end
-  for _, kind in ipairs(KINDS) do
-    line(kind)
-    for _, child in ipairs(kind.subs or {}) do line(child, kind) end
+  -- The first five kinds on the left, the rest on the right.
+  for index, kind in ipairs(KINDS) do
+    local column = index <= 5 and 1 or 2
+    line(kind, nil, column)
+    for _, child in ipairs(kind.subs or {}) do line(child, kind, column) end
   end
   neverPage.lines = lines
 
   function refreshNever()
-    local shown = 0
+    local shown = { 0, 0 }
     for _, row in ipairs(lines) do
       local spec, parent = row.spec, row.parent
       local covered = parent and db.skip[parent.key] == true
@@ -932,14 +981,14 @@ local function makeNeverPage()
       end
       row.label:SetText(label)
       if not parent or expanded[parent.key] then
-        row:SetPoint("TOPLEFT", 0, -shown * 24)
+        row:SetPoint("TOPLEFT", (row.column - 1) * COLUMN, -shown[row.column] * 24)
         row:Show()
-        shown = shown + 1
+        shown[row.column] = shown[row.column] + 1
       else
         row:Hide()
       end
     end
-    content:SetHeight(shown * 24)
+    content:SetHeight(math.max(shown[1], shown[2]) * 24)
   end
   neverPage:SetScript("OnShow", refreshNever)
 
@@ -1008,22 +1057,22 @@ local function makeOptions()
   heading:SetPoint("TOPLEFT", 16, -284)
   heading:SetText("Ignored items (never listed or sold by VendorCheck)")
   local drop = button(options, "Drag an item here to ignore it", 360, ignoreFromCursor)
-  drop:SetHeight(32)
+  drop:SetHeight(26)
   drop:SetPoint("TOPLEFT", 16, -304)
   drop:SetScript("OnReceiveDrag", ignoreFromCursor)
 
   local scroll = CreateFrame("ScrollFrame", nil, options, "UIPanelScrollFrameTemplate")
-  scroll:SetPoint("TOPLEFT", 16, -346)
-  scroll:SetSize(370, 118)
+  scroll:SetPoint("TOPLEFT", 16, -336)
+  scroll:SetPoint("BOTTOMRIGHT", -30, 12) -- takes whatever height the page has
   options.list = CreateFrame("Frame", nil, scroll)
-  options.list:SetSize(360, 1)
+  options.list:SetSize(590, 1)
   scroll:SetScrollChild(options.list)
-  options.rows = {}
+  options.rows, options.headings = {}, {}
   options.empty = text(options, "GameFontDisable", "LEFT")
-  options.empty:SetPoint("TOPLEFT", 20, -352)
+  options.empty:SetPoint("TOPLEFT", 20, -342)
 
   -- Two clicks, so the whole list isn't lost by accident.
-  options.reset = button(options, "Reset list", 180, function()
+  options.reset = button(options, "Reset list", 160, function()
     if not options.armed then
       options.armed = true
       options.reset:SetText("Click again to reset")
@@ -1033,7 +1082,7 @@ local function makeOptions()
     refreshOptions()
     refresh()
   end)
-  options.reset:SetPoint("TOPLEFT", 16, -474)
+  options.reset:SetPoint("TOPLEFT", 386, -306)
   options:SetScript("OnShow", refreshOptions)
 
   category = Settings.RegisterCanvasLayoutCategory(options, "VendorCheck")

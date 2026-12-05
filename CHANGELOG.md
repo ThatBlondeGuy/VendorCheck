@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.12.0
+
+- Ignored items are grouped under the same headings as **Never list**, two across, in a
+  taller list.
+- **Never list** uses two columns.
+
 ## 1.11.0
 
 - **Never list** page: tick whole kinds of item, or subcategories within them. Nothing is
