@@ -17,7 +17,7 @@ function GetCoinTextureString(c) return c.."c" end
 function GetItemIcon() return 1 end
 local cursor,cleared function GetCursorInfo() if cursor then return "item",cursor,"l"..cursor end end function ClearCursor() cleared=true cursor=nil end
 local combat,openedCategory,registered function InCombatLockdown() return combat end
-Settings={RegisterCanvasLayoutCategory=function(p,n) return {GetID=function() return 7 end,panel=p} end,RegisterAddOnCategory=function() registered=true end,OpenToCategory=function(i) openedCategory=i end}
+Settings={RegisterCanvasLayoutCategory=function(p,n) return {GetID=function() return 7 end,panel=p} end,RegisterAddOnCategory=function() registered=true end,RegisterCanvasLayoutSubcategory=function(parent,page,name) assert(parent.GetID and name=="Never list") subPage=page return {} end,OpenToCategory=function(i) openedCategory=i end}
 de={} Auctionator={API={v1={GetDisenchantPriceByItemLink=function(_,l) return de[id(l)] end,GetAuctionPriceByItemLink=function(_,l) return I[id(l)][5] end,GetAuctionAgeByItemLink=function(_,l) return I[id(l)][6] end}}}
 C_QuestLog={GetNumQuestLogEntries=function() return 1 end,GetInfo=function() return {questID=1} end,GetQuestObjectives=function() return {{type="item",text="0/5 Needed"}} end}
 local tickers={} C_Timer={NewTicker=function(_,f) local t={f=f,live=true} t.Cancel=function() t.live=false end tickers[#tickers+1]=t return t end}
@@ -34,6 +34,8 @@ local function widget()
   if k=="Show" then return function(s) s.shown=true end end
   if k=="Hide" then return function(s) s.shown=false end end
   if k=="SetHeight" then return function(s,v) rawset(s,"height",v) end end
+ if k=="SetEnabled" then return function(s,v) rawset(s,"enabled",v) end end
+  if k=="SetNormalTexture" then return function(s,v) rawset(s,"normal",v) end end
   if k=="SetChecked" then return function(s,v) rawset(s,"checked",v) end end
   if k=="GetChecked" then return function(s) return rawget(s,"checked") end end
   if k=="SetDesaturated" then return function(s,v) rawset(s,"grey",v) end end
@@ -368,18 +370,45 @@ GameTooltip.AddLine=function(_,v) lines[#lines+1]=v end ev("QUEST_LOG_UPDATE") l
 -- 1.10 --------------------------------------------------------------------------
 ev("MERCHANT_CLOSED") C_QuestLog.GetNumQuestLogEntries=function() return 1 end quests={}
 C_QuestLog.GetInfo=function() return {questID=77,title="Cloth Run"} end C_QuestLog.GetQuestObjectives=function() return quests end
-VendorCheckDB={minTotal=0,confirm="valuable"} ev("PLAYER_LOGIN") assert(VendorCheckDB.listTools==false) local o3=VendorCheckOptions
--- tools by ID, and any fishing pole by its subclass, are never listed unless asked for
-I[2901]={"Mining Pick",1,100,2,100,0} I[100]={"Odd Pole",1,100,2,100,0} SUB[100]=20 I[101]={"Dagger",1,100,2,100,0} SUB[101]=15 I[102]={"Cloth20",1,100,7,100,0} SUB[102]=20
-for k in pairs(bag) do bag[k]=nil end put(1,2901) put(2,100) put(3,101) put(4,102) bag[1].isBound=false
-ev("MERCHANT_SHOW") now=now+1 assert(names()=="Cloth20,Dagger",names())
-bag[1].isBound=true ev("BAG_UPDATE_DELAYED") assert(not names():find("Mining"),"a soulbound tool is protected too") bag[1].isBound=false
-pick(o3.tools,true) assert(VendorCheckDB.listTools==true and names():find("Mining Pick") and names():find("Odd Pole"),names())
-pick(o3.tools,false) assert(not names():find("Mining") and not names():find("Pole"))
-VendorCheckDB={listTools="yes",minTotal=0,confirm="valuable"} ev("PLAYER_LOGIN") assert(VendorCheckDB.listTools==false) VendorCheckDB={listTools=true,minTotal=0,confirm="valuable"} ev("PLAYER_LOGIN") assert(VendorCheckDB.listTools==true)
--- switching tools to "Never list" mid-sale stops any tool still waiting
-VendorCheckDB={listTools=true,minTotal=0,confirm="valuable"} ev("PLAYER_LOGIN") for k in pairs(bag) do bag[k]=nil end put(1,2901) put(2,2901) put(3,11)
-ev("BAG_UPDATE_DELAYED") now=now+1 used={} w.sellAll.scripts.OnClick() assert(used[1]=="l2901") VendorCheckDB.listTools=false tick() assert(table.concat(used,",")=="l2901,l11",table.concat(used,","))
+VendorCheckDB={minTotal=0,confirm="valuable"} ev("PLAYER_LOGIN") assert(next(VendorCheckDB.skip)==nil,"nothing is ticked for a new user")
+-- never list: nothing ticked for a new user, so tools and everything else are listed
+local page=VendorCheckNever assert(subPage==page and not page.shown and next(VendorCheckDB.skip)==nil)
+page.scripts.OnShow(page)
+local function line(key) for _,r in ipairs(page.lines) do if r.spec.key==key then return r end end error(key) end
+local function tickbox(key,v) page.scripts.OnShow(page) local c=line(key).check c:SetChecked(v) c.scripts.OnClick(c) end
+local function skipAll() for k in pairs(VendorCheckDB.skip) do VendorCheckDB.skip[k]=nil end ev("BAG_UPDATE_DELAYED") end
+I[2901]={"Mining Pick",1,100,2,100,0} SUB[2901]=14 I[100]={"Odd Pole",1,100,2,100,0} SUB[100]=20 I[101]={"Dagger",1,100,2,100,0} SUB[101]=15
+I[102]={"Potion",1,100,0,100,0} SUB[102]=1 I[103]={"Food",1,100,0,100,0} SUB[103]=5 I[104]={"Feather",1,100,15,100,0} SUB[104]=1
+I[105]={"Junk15",1,100,15,100,0} SUB[105]=0 I[106]={"Arrow",1,100,6,100,0} SUB[106]=2 I[107]={"Quiver",1,100,11,100,0} SUB[107]=2
+I[108]={"Cloth",1,100,7,100,0} SUB[108]=5
+for k in pairs(bag) do bag[k]=nil end for s,i in ipairs({2901,100,101,102,103,104,105,106,107,108}) do put(s,i) end
+VendorCheckDB.rows=20 ev("MERCHANT_SHOW") now=now+1
+local function has(n) return (","..names()..","):find(","..n..",",1,true)~=nil end
+local all={"Mining Pick","Odd Pole","Dagger","Potion","Food","Feather","Junk15","Arrow","Quiver","Cloth"}
+for _,n in ipairs(all) do assert(has(n),n.." "..names()) end
+local function only(key,...) skipAll() tickbox(key,true) assert(VendorCheckDB.skip[key]==true) local gone={} for _,n in ipairs({...}) do gone[n]=true end
+  for _,n in ipairs(all) do assert((not has(n))==(gone[n]==true),key..": "..n.." / "..names()) end tickbox(key,false) assert(VendorCheckDB.skip[key]==nil) for _,n in ipairs(all) do assert(has(n),key.." untick "..n) end end
+only("tools","Mining Pick","Odd Pole") only("reagents","Feather") only("use","Potion","Food") only("use.potion","Potion") only("use.food","Food")
+only("weapon","Mining Pick","Odd Pole","Dagger") only("weapon.dagger","Dagger") only("weapon.other","Mining Pick")
+only("ammo","Arrow","Quiver") only("ammo.arrow","Arrow") only("ammo.quiver","Quiver") only("craft","Cloth") only("craft.cloth","Cloth")
+-- a soulbound item of a ticked kind is left out too
+skipAll() bag[4].isBound=true ev("BAG_UPDATE_DELAYED") assert(has("Potion")) tickbox("use",true) assert(not has("Potion")) bag[4].isBound=false
+-- every tickable key is unique and every match names a class
+local seen={} for _,r in ipairs(page.lines) do assert(not seen[r.spec.key],r.spec.key) seen[r.spec.key]=true for _,m in ipairs(r.spec.match) do assert(type(m[1])=="number") end end
+-- the page: subcategories hidden until opened; a ticked parent covers and locks them
+skipAll() page.scripts.OnShow(page)
+local potion,use=line("use.potion"),line("use") assert(not potion.shown and use.shown and use.expand.normal:find("Plus"))
+use.expand.scripts.OnClick() assert(potion.shown and use.expand.normal:find("Minus") and potion.check.enabled==true and not potion.check.checked)
+tickbox("use",true) assert(potion.check.checked==true and potion.check.enabled==false and VendorCheckDB.skip["use.potion"]==nil)
+tickbox("use",false) assert(potion.check.checked==false and potion.check.enabled==true)
+tickbox("use.potion",true) tickbox("use.food",true) use.expand.scripts.OnClick() assert(not potion.shown and use.label.value=="Consumables (2 ticked inside)",use.label.value)
+-- junk saved ticks are dropped; real ones are kept
+VendorCheckDB={minTotal=0,confirm="valuable",skip={tools=true,bogus=true,reagents="yes",["use.potion"]=true},listTools=false} ev("PLAYER_LOGIN")
+assert(VendorCheckDB.skip.tools==true and VendorCheckDB.skip["use.potion"]==true and VendorCheckDB.skip.bogus==nil and VendorCheckDB.skip.reagents==nil and VendorCheckDB.listTools==nil)
+VendorCheckDB={minTotal=0,confirm="valuable",skip="junk"} assert(pcall(function() ev("PLAYER_LOGIN") end) and next(VendorCheckDB.skip)==nil)
+-- ticking a kind mid-sale stops what is still waiting
+VendorCheckDB={minTotal=0,confirm="valuable"} ev("PLAYER_LOGIN") for k in pairs(bag) do bag[k]=nil end put(1,102) put(2,102) put(3,11)
+ev("BAG_UPDATE_DELAYED") now=now+1 used={} w.sellAll.scripts.OnClick() assert(used[1]=="l102",used[1]) VendorCheckDB.skip["use.potion"]=true tick() assert(table.concat(used,",")=="l102,l11",table.concat(used,","))
 -- a quest taken mid-sale protects its item; the rest still sell
 VendorCheckDB={minTotal=0,confirm="valuable"} ev("PLAYER_LOGIN") for k in pairs(bag) do bag[k]=nil end put(1,11) put(2,12) put(3,13) I[11][5]=101 I[12][5]=102 I[13][5]=103
 ev("BAG_UPDATE_DELAYED") now=now+1 assert(names()=="A1,A2,A3",names()) used={}
@@ -396,7 +425,7 @@ for k in pairs(bag) do bag[k]=nil end put(1,12) put(2,13)
 ev("BAG_UPDATE_DELAYED") now=now+1 used={} w.sellAll.scripts.OnClick() tick() assert(#used==2,#used)
 -- a half-read log opens the window to say why, even in "only when something" mode
 ev("MERCHANT_CLOSED") for k in pairs(bag) do bag[k]=nil end put(1,11) C_QuestLog.GetNumQuestLogEntries=function() return 1,2 end
-ev("MERCHANT_SHOW") assert(w.shown and w.empty.value:find("Only 1 of 2",1,true) and o3 and names()=="") VendorCheckOptions.scripts.OnShow(VendorCheckOptions) assert(VendorCheckOptions.status.value:find("Only 1 of 2",1,true),VendorCheckOptions.status.value)
+ev("MERCHANT_SHOW") assert(w.shown and w.empty.value:find("Only 1 of 2",1,true) and names()=="") VendorCheckOptions.scripts.OnShow(VendorCheckOptions) assert(VendorCheckOptions.status.value:find("Only 1 of 2",1,true),VendorCheckOptions.status.value)
 C_QuestLog.GetNumQuestLogEntries=function() return 1 end
 -- a Chinese client's full-width colon still protects the item
 quests={{type="item",text="A1\239\188\1540/1"}} ev("QUEST_LOG_UPDATE") assert(names()=="" and w.rows[1].entry.quests,names())

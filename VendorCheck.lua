@@ -25,12 +25,72 @@ local SORTS = {
 local NO_DISENCHANT = { [11287] = true, [11288] = true, [11289] = true, [11290] = true,
   [20406] = true, [20407] = true, [20408] = true }
 
--- Profession and gathering tools, never listed unless asked for. The game's own tool
--- items (build 1.60.1), plus camp supplies, Thieves' Tools, Salt Shaker, Chef's Knife.
+-- Profession and gathering tools: the game's own tool items (build 1.60.1), plus camp
+-- supplies, Thieves' Tools, Salt Shaker and Chef's Knife.
 local TOOLS = {}
 for _, id in ipairs({ 2901, 4470, 4471, 5060, 5956, 6206, 6218, 6219, 6339, 7005, 9149, 10498,
   11130, 11145, 13503, 15846, 16207, 259229, 260811, 269716, 273636, 285280, 285281 }) do
   TOOLS[id] = true
+end
+
+-- A subcategory: saved key, label, item class, then the subclasses it covers.
+local function sub(key, name, class, ...)
+  local match = {}
+  for _, subclass in ipairs({ ... }) do match[#match + 1] = { class, subclass } end
+  return { key = key, name = name, match = match }
+end
+
+-- Kinds of item that can be ticked as "never list". A match is { classID, subclassID };
+-- without a subclass it covers the whole class. Nothing is ticked to begin with.
+local KINDS = {
+  { key = "tools", name = "Tools and fishing poles", ids = TOOLS, match = { { 2, 20 } } },
+  { key = "reagents", name = "Reagents", match = { { 5 }, { 15, 1 } } },
+  { key = "use", name = "Consumables", match = { { 0 } }, subs = {
+    sub("use.potion", "Potions", 0, 1), sub("use.elixir", "Elixirs", 0, 2),
+    sub("use.flask", "Flasks", 0, 3), sub("use.scroll", "Scrolls", 0, 4),
+    sub("use.food", "Food and drink", 0, 5), sub("use.bandage", "Bandages", 0, 7),
+    sub("use.explosive", "Explosives", 0, 0), sub("use.device", "Devices", 0, 14),
+    sub("use.enhance", "Item enhancements", 0, 6, 15), sub("use.other", "Other", 0, 8) } },
+  { key = "craft", name = "Crafting materials", match = { { 7 } }, subs = {
+    sub("craft.cloth", "Cloth", 7, 5), sub("craft.leather", "Leather", 7, 6),
+    sub("craft.metal", "Metal and stone", 7, 7), sub("craft.herb", "Herbs", 7, 9),
+    sub("craft.cooking", "Cooking", 7, 8), sub("craft.elemental", "Elemental", 7, 10),
+    sub("craft.enchanting", "Enchanting", 7, 12), sub("craft.parts", "Parts", 7, 1),
+    sub("craft.other", "Other", 7, 0, 2, 11) } },
+  { key = "weapon", name = "Weapons", match = { { 2 } }, subs = {
+    sub("weapon.axe", "Axes", 2, 0, 1), sub("weapon.mace", "Maces", 2, 4, 5),
+    sub("weapon.sword", "Swords", 2, 7, 8), sub("weapon.dagger", "Daggers", 2, 15),
+    sub("weapon.staff", "Staves", 2, 10), sub("weapon.polearm", "Polearms and spears", 2, 6, 17),
+    sub("weapon.fist", "Fist weapons", 2, 13), sub("weapon.bow", "Bows and crossbows", 2, 2, 18),
+    sub("weapon.gun", "Guns", 2, 3), sub("weapon.thrown", "Thrown", 2, 16),
+    sub("weapon.wand", "Wands", 2, 19), sub("weapon.other", "Other", 2, 9, 14) } },
+  { key = "armour", name = "Armour", match = { { 4 } }, subs = {
+    sub("armour.cloth", "Cloth", 4, 1), sub("armour.leather", "Leather", 4, 2),
+    sub("armour.mail", "Mail", 4, 3), sub("armour.plate", "Plate", 4, 4),
+    sub("armour.shield", "Shields", 4, 6), sub("armour.cosmetic", "Cosmetic", 4, 5),
+    sub("armour.relic", "Librams, idols and totems", 4, 7, 8, 9),
+    sub("armour.other", "Rings, necks, trinkets and other", 4, 0) } },
+  { key = "recipe", name = "Recipes", match = { { 9 } }, subs = {
+    sub("recipe.book", "Books", 9, 0), sub("recipe.alchemy", "Alchemy", 9, 6),
+    sub("recipe.blacksmithing", "Blacksmithing", 9, 4), sub("recipe.cooking", "Cooking", 9, 5),
+    sub("recipe.enchanting", "Enchanting", 9, 8), sub("recipe.engineering", "Engineering", 9, 3),
+    sub("recipe.firstaid", "First aid", 9, 7), sub("recipe.fishing", "Fishing", 9, 9),
+    sub("recipe.leatherworking", "Leatherworking", 9, 1), sub("recipe.tailoring", "Tailoring", 9, 2) } },
+  { key = "ammo", name = "Ammunition", match = { { 6 }, { 11 } }, subs = {
+    sub("ammo.arrow", "Arrows", 6, 2), sub("ammo.bullet", "Bullets", 6, 3),
+    { key = "ammo.quiver", name = "Quivers and ammo pouches", match = { { 11 } } } } },
+  { key = "bag", name = "Bags", match = { { 1 } }, subs = {
+    sub("bag.plain", "Ordinary bags", 1, 0), sub("bag.soul", "Soul bags", 1, 1),
+    sub("bag.herb", "Herb bags", 1, 2), sub("bag.enchanting", "Enchanting bags", 1, 3),
+    sub("bag.mining", "Mining bags", 1, 6), sub("bag.leatherworking", "Leatherworking bags", 1, 7),
+    sub("bag.reagent", "Reagent bags", 1, 11) } },
+}
+
+-- Every tickable key, parents and subcategories alike.
+local SPECS = {}
+for _, kind in ipairs(KINDS) do
+  SPECS[kind.key] = kind
+  for _, child in ipairs(kind.subs or {}) do SPECS[child.key] = child end
 end
 
 local ItemInfo = (C_Item and C_Item.GetItemInfo) or GetItemInfo
@@ -40,6 +100,7 @@ local Coins = (C_CurrencyInfo and C_CurrencyInfo.GetCoinTextureString) or GetCoi
 local db, window, dismissed, merchantOpen
 local options, category, open, openOptions
 local queue, ticker = {}, nil
+local neverPage, refreshNever
 local settledAt, shownKey = 0, ""
 local refresh
 
@@ -52,6 +113,20 @@ end
 -- "off" is also kept in db.hidden, which versions up to 1.7 read.
 local function setMode(mode)
   db.mode, db.hidden = mode, mode == "off"
+end
+
+-- True when the item is of a kind ticked as "never list".
+local function skipped(id, classID, subclassID)
+  for key in pairs(db.skip) do
+    local spec = SPECS[key]
+    if spec then
+      if spec.ids and spec.ids[id] then return true end
+      for _, match in ipairs(spec.match) do
+        if match[1] == classID and (match[2] == nil or match[2] == subclassID) then return true end
+      end
+    end
+  end
+  return false
 end
 
 -- Items any quest in the log asks for are never offered; each name maps to the
@@ -147,11 +222,9 @@ local function candidates()
       if held and held.hyperlink and not held.hasNoValue and not db.never[held.itemID] then
         local link, bound = held.hyperlink, held.isBound == true
         local name, _, quality, _, _, _, _, _, equip, _, sell, classID, subclassID = ItemInfo(link)
-        -- Fishing poles are weapons of subclass 20.
-        local tool = TOOLS[held.itemID] or (classID == 2 and subclassID == 20)
         -- Quest items are left alone, as are auctionable items better than blue.
         if name and quality and (bound or quality <= 3) and classID and classID ~= 12
-          and sell and sell > 0 and (db.listTools or not tool) then
+          and sell and sell > 0 and not skipped(held.itemID, classID, subclassID) then
           local key = (bound and "bound " or "") .. link
           local entry = byKey[key]
           if not entry then
@@ -163,7 +236,8 @@ local function candidates()
           end
           entry.count = entry.count + (held.stackCount or 1)
           entry.slots[#entry.slots + 1] = { bag = bag, slot = slot, link = link,
-            count = held.stackCount, bound = bound, name = name, tool = tool }
+            count = held.stackCount, bound = bound, name = name, classID = classID,
+            subclassID = subclassID }
         end
       end
     end
@@ -244,7 +318,7 @@ local function sellNext()
       queue = {}
     elseif held and held.hyperlink == job.link and held.stackCount == job.count
       and not held.isLocked and (held.isBound == true) == job.bound and not db.never[held.itemID]
-      and not wanted[job.name] and (db.listTools or not job.tool) then
+      and not wanted[job.name] and not skipped(held.itemID, job.classID, job.subclassID) then
       C_Container.UseContainerItem(job.bag, job.slot)
     end
   end
@@ -696,7 +770,6 @@ local function refreshOptions()
   options.status:SetText(status())
   options.mode:GenerateMenu()
   options.confirm:GenerateMenu()
-  options.tools:GenerateMenu()
   options.near:SetText("Disenchant icon: from " .. db.near .. "% of the vendor price")
   options.nearHint:SetText(hasBuddy()
     and "Lit when disenchanting is worth more than the vendor price, dim when it is close."
@@ -788,6 +861,91 @@ local function ignoreFromCursor()
   refresh()
 end
 
+-- A second options page: every kind with a tick box, opened out to its subcategories.
+local function makeNeverPage()
+  if not Settings.RegisterCanvasLayoutSubcategory then return end
+  neverPage = CreateFrame("Frame", "VendorCheckNever")
+  neverPage:Hide()
+  local title = text(neverPage, "GameFontNormalLarge", "LEFT")
+  title:SetPoint("TOPLEFT", 16, -16)
+  title:SetText("Never list")
+  local hint = text(neverPage, "GameFontHighlightSmall", "LEFT", 560)
+  hint:SetPoint("TOPLEFT", 16, -40)
+  hint:SetText("Ticked kinds are never listed or sold by VendorCheck. Press + to choose within one.")
+  local scroll = CreateFrame("ScrollFrame", nil, neverPage, "UIPanelScrollFrameTemplate")
+  scroll:SetPoint("TOPLEFT", 16, -62)
+  scroll:SetPoint("BOTTOMRIGHT", -30, 12)
+  local content = CreateFrame("Frame", nil, scroll)
+  content:SetSize(420, 1)
+  scroll:SetScrollChild(content)
+
+  local lines, expanded = {}, {}
+  local function line(spec, parent)
+    local row = CreateFrame("Frame", nil, content)
+    row:SetSize(420, 24)
+    row.spec, row.parent = spec, parent
+    if spec.subs then
+      row.expand = CreateFrame("Button", nil, row)
+      row.expand:SetSize(16, 16)
+      row.expand:SetPoint("LEFT", 0, 0)
+      row.expand:SetScript("OnClick", function()
+        expanded[spec.key] = not expanded[spec.key]
+        refreshNever()
+      end)
+    end
+    local indent = parent and 44 or 20
+    row.check = CreateFrame("CheckButton", nil, row, "UICheckButtonTemplate")
+    row.check:SetSize(24, 24)
+    row.check:SetPoint("LEFT", indent, 0)
+    row.check:SetScript("OnClick", function(self)
+      db.skip[spec.key] = self:GetChecked() and true or nil
+      if window and window:IsShown() then refresh() else open() end
+      refreshNever()
+    end)
+    row.label = text(row, parent and "GameFontHighlight" or "GameFontNormal", "LEFT", 340)
+    row.label:SetPoint("LEFT", indent + 28, 0)
+    lines[#lines + 1] = row
+  end
+  for _, kind in ipairs(KINDS) do
+    line(kind)
+    for _, child in ipairs(kind.subs or {}) do line(child, kind) end
+  end
+  neverPage.lines = lines
+
+  function refreshNever()
+    local shown = 0
+    for _, row in ipairs(lines) do
+      local spec, parent = row.spec, row.parent
+      local covered = parent and db.skip[parent.key] == true
+      row.check:SetChecked(covered or db.skip[spec.key] == true)
+      row.check:SetEnabled(not covered) -- the whole kind is already ticked
+      local label = spec.name
+      if spec.subs then
+        row.expand:SetNormalTexture(expanded[spec.key] and "Interface\\Buttons\\UI-MinusButton-Up"
+          or "Interface\\Buttons\\UI-PlusButton-Up")
+        local ticked = 0
+        for _, child in ipairs(spec.subs) do
+          if db.skip[child.key] then ticked = ticked + 1 end
+        end
+        -- Says what is ticked inside, so a closed group never hides it.
+        if ticked > 0 and not db.skip[spec.key] then label = label .. " (" .. ticked .. " ticked inside)" end
+      end
+      row.label:SetText(label)
+      if not parent or expanded[parent.key] then
+        row:SetPoint("TOPLEFT", 0, -shown * 24)
+        row:Show()
+        shown = shown + 1
+      else
+        row:Hide()
+      end
+    end
+    content:SetHeight(shown * 24)
+  end
+  neverPage:SetScript("OnShow", refreshNever)
+
+  local child = Settings.RegisterCanvasLayoutSubcategory(category, neverPage, "Never list")
+end
+
 local function makeOptions()
   if not (Settings and Settings.RegisterCanvasLayoutCategory and Settings.RegisterAddOnCategory) then return end
   options = CreateFrame("Frame", "VendorCheckOptions")
@@ -842,28 +1000,27 @@ local function makeOptions()
     { "always", "Always" },
     { "valuable", "Only for soulbound or blue and up" } },
     function() return db.confirm end, function(value) db.confirm = value refreshOptions() end)
-  options.tools = dropdown(-262, "Tools and fishing poles:", {
-    { false, "Never list" },
-    { true, "List like other items" } },
-    function() return db.listTools end, function(value) db.listTools = value changed() end)
+  local kindsHint = text(options, "GameFontHighlightSmall", "LEFT", 560)
+  kindsHint:SetPoint("TOPLEFT", 20, -260)
+  kindsHint:SetText("To never list whole kinds of item, open Never list under VendorCheck on the left.")
 
   local heading = text(options, "GameFontNormal", "LEFT")
-  heading:SetPoint("TOPLEFT", 16, -302)
+  heading:SetPoint("TOPLEFT", 16, -284)
   heading:SetText("Ignored items (never listed or sold by VendorCheck)")
   local drop = button(options, "Drag an item here to ignore it", 360, ignoreFromCursor)
   drop:SetHeight(32)
-  drop:SetPoint("TOPLEFT", 16, -322)
+  drop:SetPoint("TOPLEFT", 16, -304)
   drop:SetScript("OnReceiveDrag", ignoreFromCursor)
 
   local scroll = CreateFrame("ScrollFrame", nil, options, "UIPanelScrollFrameTemplate")
-  scroll:SetPoint("TOPLEFT", 16, -364)
-  scroll:SetSize(370, 100)
+  scroll:SetPoint("TOPLEFT", 16, -346)
+  scroll:SetSize(370, 118)
   options.list = CreateFrame("Frame", nil, scroll)
   options.list:SetSize(360, 1)
   scroll:SetScrollChild(options.list)
   options.rows = {}
   options.empty = text(options, "GameFontDisable", "LEFT")
-  options.empty:SetPoint("TOPLEFT", 20, -370)
+  options.empty:SetPoint("TOPLEFT", 20, -352)
 
   -- Two clicks, so the whole list isn't lost by accident.
   options.reset = button(options, "Reset list", 180, function()
@@ -881,6 +1038,7 @@ local function makeOptions()
 
   category = Settings.RegisterCanvasLayoutCategory(options, "VendorCheck")
   Settings.RegisterAddOnCategory(category)
+  makeNeverPage()
 end
 
 function openOptions()
@@ -914,7 +1072,13 @@ events:SetScript("OnEvent", function(self, event)
     if not MODES[db.mode] then db.mode = db.hidden == true and "off" or "auto" end
     db.hidden = db.mode == "off"
     if db.confirm ~= "valuable" then db.confirm = "always" end
-    db.listTools = db.listTools == true
+    -- Only known keys that are ticked are kept.
+    local saved = type(db.skip) == "table" and db.skip or {}
+    db.skip = {}
+    for key, ticked in pairs(saved) do
+      if SPECS[key] and ticked == true then db.skip[key] = true end
+    end
+    db.listTools = nil
     if not SORTS[db.sortKey] then db.sortKey = nil end
     db.sortDesc = db.sortKey ~= nil and db.sortDesc == true
     makeOptions()

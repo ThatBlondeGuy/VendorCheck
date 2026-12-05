@@ -14,11 +14,16 @@ Items you could disenchant for something near the vendor price are marked.
 ## What it protects
 
 - Items a current quest asks for are shown with a quest mark and have no Sell button
-- Profession tools and fishing poles are left alone (changeable in Options)
+- Kinds of item you tick under **Never list**: tools and fishing poles, reagents,
+  consumables, crafting materials, weapons, armour, recipes, ammunition and bags, most
+  with subcategories
 - Anything you cross off is never listed again
 - Items better than blue are only listed when soulbound
 - Unbound items not seen at auction for more than three days are not listed
 - **Sell these** asks for a second click, and only the rows on screen are sold
+
+**Nothing is ticked at first.** Tools, ammunition and reagents can be listed like
+anything else until you tick them.
 
 **Soulbound gear is listed, including spare sets you may want to keep.** Cross off
 anything you want to keep, and check the list before selling. The vendor's buyback tab
