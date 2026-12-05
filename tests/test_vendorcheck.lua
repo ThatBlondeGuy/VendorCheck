@@ -36,6 +36,7 @@ local function widget()
   if k=="Hide" then return function(s) s.shown=false end end
   if k=="SetHeight" then return function(s,v) rawset(s,"height",v) end end
  if k=="SetPoint" then return function(s,...) rawset(s,"point",{...}) end end
+  if k=="SetDefaultText" then return function(s,v) rawset(s,"default",v) end end
   if k=="SetEnabled" then return function(s,v) rawset(s,"enabled",v) end end
   if k=="SetNormalTexture" then return function(s,v) rawset(s,"normal",v) end end
   if k=="SetChecked" then return function(s,v) rawset(s,"checked",v) end end
@@ -54,7 +55,9 @@ end
 all={} function CreateFrame(_,name) local w=widget() all[#all+1]=w if name then _G[name]=w end events=events or w return w end
 UIParent={} MerchantFrame=widget() GameTooltip=widget() SlashCmdList={} local say=print print=function() end
 dofile(arg[1])
-local function ev(e) events.scripts.OnEvent(events,e) end
+who="Tester" function UnitName() return who end function GetRealmName() return "Realm" end
+-- After a login, VendorCheckDB points at this character's live settings; ACCOUNT is the whole saved table.
+local function ev(e) events.scripts.OnEvent(events,e) if e=="PLAYER_LOGIN" then ACCOUNT=VendorCheckDB VendorCheckDB=ACCOUNT.chars[who.."-Realm"] end end
 VendorCheckDB={minTotal=0,confirm="valuable"}
 ev("PLAYER_LOGIN") assert(not events.reg.BAG_UPDATE_DELAYED)
 ev("MERCHANT_SHOW") local w=VendorCheckFrame assert(w.shown and events.reg.BAG_UPDATE_DELAYED)
@@ -458,4 +461,41 @@ assert(pos("tools")=="0,0" and pos("weapon")=="0,-96" and pos("armour")=="300,0"
 for _,key in ipairs({"use","armour"}) do ln(key).expand.scripts.OnClick() end
 assert(pos("craft")=="0,-"..(3+10)*24 and pos("recipe")=="300,-"..(1+8)*24 and pos("use.potion")=="0,-72",pos("craft").." "..pos("recipe"))
 for _,key in ipairs({"use","armour"}) do ln(key).expand.scripts.OnClick() end
+-- 1.13: settings per character -------------------------------------------------
+quests={} -- an earlier section left A1 wanted by a quest
+local function account(t) VendorCheckDB=t ev("PLAYER_LOGIN") return ACCOUNT end
+-- loose settings from before are copied to each character, and left alone
+who="Alpha" local acc=account({percent=20,rows=10,mode="always",never={[11]="A1"},skip={tools=true},minTotal=500})
+local alpha=acc.chars["Alpha-Realm"] assert(alpha==VendorCheckDB and alpha.percent==20 and alpha.rows==10 and alpha.mode=="always" and alpha.never[11]=="A1" and alpha.skip.tools and alpha.chars==nil)
+assert(alpha.never~=acc.never and alpha.skip~=acc.skip,"copies, not the same tables")
+alpha.never[12]="A2" alpha.percent=70 alpha.skip.use=true
+who="Beta" account(acc) local beta=VendorCheckDB assert(beta~=alpha and beta.percent==20 and beta.never[11]=="A1" and not beta.never[12] and not beta.skip.use,"the second starts from the old settings, not the first character's")
+assert(acc.percent==20 and not acc.never[12])
+who="Alpha" account(acc) assert(VendorCheckDB==alpha and alpha.percent==70 and alpha.never[12]=="A2","kept on return")
+-- a brand new user: defaults, nothing ticked, nothing to copy from
+who="Solo" local fresh=account({}) assert(VendorCheckDB.percent==40 and VendorCheckDB.rows==5 and next(VendorCheckDB.skip)==nil and next(VendorCheckDB.never)==nil)
+local o5=VendorCheckOptions o5.scripts.OnShow(o5) assert(not o5.source.shown and not o5.copy.shown and o5.title.value=="VendorCheck: Solo",o5.title.value)
+-- copying: choose, then two clicks; a true copy, applied to the open window at once
+beta.percent=10 beta.never={[13]="A3"} beta.skip={armour=true} acc.chars["Gamma-Other"]={percent=90}
+who="Alpha" account(acc) local o6=VendorCheckOptions o6.scripts.OnShow(o6)
+assert(o6.source.shown and o6.source.default=="Copy settings from..." and not o6.copy.shown and o6.source.value==nil)
+local labels={} for _,r in ipairs(o6.source.radios) do labels[#labels+1]=r.label end assert(table.concat(labels,",")=="Beta,Gamma (Other)",table.concat(labels,","))
+pick(o6.source,"Beta-Realm") assert(o6.copy.shown and o6.copy.value=="Copy")
+o6.copy.scripts.OnClick() assert(o6.copy.value=="Click again to copy" and ACCOUNT.chars["Alpha-Realm"].percent==70,"one click changes nothing")
+o6.scripts.OnShow(o6) assert(o6.copy.value=="Copy","leaving the page disarms")
+o6.copy.scripts.OnClick() assert(ACCOUNT.chars["Alpha-Realm"]==alpha,"one click after returning only arms") o6.copy.scripts.OnClick() local now_=acc.chars["Alpha-Realm"]
+assert(now_~=alpha and now_~=beta and now_.percent==10 and now_.never[13]=="A3" and not now_.never[11] and now_.skip.armour and not now_.skip.tools,"copied")
+assert(now_.never~=beta.never and now_.skip~=beta.skip) now_.never[14]="A4" assert(not beta.never[14])
+assert(not o6.copy.shown and o6.rowCount.value=="Rows shown: "..now_.rows)
+-- what the add-on now uses is the copy: ignoring from the window lands there
+VendorCheckDB=now_ for k in pairs(bag) do bag[k]=nil end put(1,11) put(2,13) ev("MERCHANT_SHOW") now=now+1 assert(w.shown and names()=="A1",names())
+w.rows[1].never.scripts.OnClick() assert(now_.never[11] and not beta.never[11])
+-- copying a half-written character fills the gaps; copying mid-sale stops the sale
+for k in pairs(bag) do bag[k]=nil end put(1,12) put(2,12) now_.confirm="valuable" ev("BAG_UPDATE_DELAYED") now=now+1 used={} w.sellAll.scripts.OnClick() assert(#used==1)
+pick(o6.source,"Gamma-Other") o6.copy.scripts.OnClick() o6.copy.scripts.OnClick() tick() assert(#used==1,"copy stops the sale")
+local g=acc.chars["Alpha-Realm"] assert(g.percent==90 and g.rows==5 and g.mode=="auto" and type(g.never)=="table")
+-- the never page names the character, and junk saved tables don't break login
+local pg2=VendorCheckNever pg2.scripts.OnShow(pg2)
+who="Junk" assert(pcall(account,{chars="x",never=5})) who="Junk" assert(pcall(account,{chars={["Junk-Realm"]=7,[5]="y"}})) assert(type(VendorCheckDB.never)=="table")
+VendorCheckOptions.scripts.OnShow(VendorCheckOptions)
 say("PASS")

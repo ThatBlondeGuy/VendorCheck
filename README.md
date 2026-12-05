@@ -29,6 +29,12 @@ anything else until you tick them.
 anything you want to keep, and check the list before selling. The vendor's buyback tab
 holds recent sales if you make a mistake.
 
+## Per character
+
+Each character keeps its own settings, ignored items and **Never list** ticks. To start
+one from another, choose it under **Copy settings from** at the top of the options page
+and press **Copy** twice. A character appears there once it has logged in with VendorCheck.
+
 ## Requirements
 
 - [Auctionator](https://www.curseforge.com/wow/addons/auctionator) (required), with a recent scan

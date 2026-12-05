@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.13.0
+
+- Settings, ignored items and **Never list** ticks are kept for each character. Earlier
+  settings are the starting point for every character.
+- Copy another character's settings from the options page.
+
 ## 1.12.0
 
 - Ignored items are grouped under the same headings as **Never list**, two across, in a

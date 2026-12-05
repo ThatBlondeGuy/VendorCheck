@@ -99,9 +99,11 @@ local ItemInstant = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
 local Coins = (C_CurrencyInfo and C_CurrencyInfo.GetCoinTextureString) or GetCoinTextureString
 
 local db, window, dismissed, merchantOpen
+-- Settings are per character, all in one account table so one can copy another.
+local me, account
 local options, category, open, openOptions
 local queue, ticker = {}, nil
-local neverPage, refreshNever, refreshOptions
+local neverPage, refreshNever, refreshOptions, changed
 local settledAt, shownKey = 0, ""
 local refresh
 
@@ -759,6 +761,66 @@ function open(evenIfEmpty)
   refresh()
 end
 
+-- A character's key as shown to the player: the realm only when it differs.
+local function charName(key)
+  local name, realm = key:match("^(.-)%-(.+)$")
+  if not name then return key end
+  return realm == GetRealmName() and name or name .. " (" .. realm .. ")"
+end
+
+local function copied(value)
+  if type(value) ~= "table" then return value end
+  local out = {}
+  for key, item in pairs(value) do out[key] = copied(item) end
+  return out
+end
+
+-- Saved values come from a file anyone can edit, so each is checked before use.
+local function checked(settings)
+  local function number(value, fallback)
+    return type(value) == "number" and value == value and value or fallback
+  end
+  settings.percent = math.max(0, math.min(200, number(settings.percent, 40)))
+  if type(settings.never) ~= "table" then settings.never = {} end
+  settings.rows = math.max(MIN_ROWS, math.min(MAX_ROWS, math.floor(number(settings.rows, DEFAULT_ROWS))))
+  settings.minTotal = math.max(0, number(settings.minTotal, DEFAULT_MINIMUM))
+  settings.near = math.max(NEAR_MIN, math.min(NEAR_MAX, number(settings.near, DEFAULT_NEAR)))
+  -- Up to 1.7 this was a single on/off switch.
+  if not MODES[settings.mode] then settings.mode = settings.hidden == true and "off" or "auto" end
+  settings.hidden = settings.mode == "off"
+  if settings.confirm ~= "valuable" then settings.confirm = "always" end
+  -- Only known keys that are ticked are kept.
+  local saved = type(settings.skip) == "table" and settings.skip or {}
+  settings.skip = {}
+  for key, ticked in pairs(saved) do
+    if SPECS[key] and ticked == true then settings.skip[key] = true end
+  end
+  settings.listTools = nil
+  if not SORTS[settings.sortKey] then settings.sortKey = nil end
+  settings.sortDesc = settings.sortKey ~= nil and settings.sortDesc == true
+  return settings
+end
+
+-- Other characters with settings saved, in name order.
+local function otherCharacters()
+  local keys = {}
+  for key, settings in pairs(account.chars) do
+    if key ~= me and type(settings) == "table" then keys[#keys + 1] = key end
+  end
+  table.sort(keys, function(a, b) return tostring(a) < tostring(b) end)
+  return keys
+end
+
+-- Replaces this character's settings and ignored list with a copy of another's.
+local function copyFrom(key)
+  local source = account.chars[key]
+  if type(source) ~= "table" then return end
+  stopSelling()
+  db = checked(copied(source))
+  account.chars[me] = db
+  say("Copied settings from " .. charName(key) .. ".")
+end
+
 -- Ignored items in the order of the Never list kinds, then by name.
 local function ignoredItems()
   local items = {}
@@ -796,6 +858,13 @@ end
 function refreshOptions()
   if not options then return end
   options.status:SetText(status())
+  options.title:SetText("VendorCheck: " .. charName(me))
+  local others = #otherCharacters() > 0
+  options.source:SetShown(others)
+  options.source:GenerateMenu()
+  options.copy:SetShown(others and options.chosen ~= nil)
+  options.copyArmed = false
+  options.copy:SetText("Copy")
   options.mode:GenerateMenu()
   options.confirm:GenerateMenu()
   options.near:SetText("Disenchant icon: from " .. db.near .. "% of the vendor price")
@@ -857,7 +926,7 @@ function refreshOptions()
 end
 
 -- A changed setting shows at once, opening the window if something now qualifies.
-local function changed()
+function changed()
   if window and window:IsShown() then refresh() else open() end
   refreshOptions()
 end
@@ -914,7 +983,7 @@ local function makeNeverPage()
   neverPage:Hide()
   local title = text(neverPage, "GameFontNormalLarge", "LEFT")
   title:SetPoint("TOPLEFT", 16, -16)
-  title:SetText("Never list")
+  title:SetText("Never list for " .. charName(me))
   local hint = text(neverPage, "GameFontHighlightSmall", "LEFT", 560)
   hint:SetPoint("TOPLEFT", 16, -40)
   hint:SetText("Ticked kinds are never listed or sold by VendorCheck. Press + to choose within one.")
@@ -962,6 +1031,7 @@ local function makeNeverPage()
   neverPage.lines = lines
 
   function refreshNever()
+    title:SetText("Never list for " .. charName(me))
     local shown = { 0, 0 }
     for _, row in ipairs(lines) do
       local spec, parent = row.spec, row.parent
@@ -1001,7 +1071,8 @@ local function makeOptions()
   options:Hide()
   local title = text(options, "GameFontNormalLarge", "LEFT")
   title:SetPoint("TOPLEFT", 16, -16)
-  title:SetText("VendorCheck")
+  title:SetText("VendorCheck: " .. charName(me))
+  options.title = title
 
   -- The game's own drop-down, with its label to the left.
   local function dropdown(y, caption, choices, current, choose)
@@ -1019,6 +1090,34 @@ local function makeOptions()
     end)
     return box
   end
+  -- Copying takes a choice and then two clicks, as it overwrites this character.
+  options.source = CreateFrame("DropdownButton", nil, options, "WowStyle1DropdownTemplate")
+  options.source:SetWidth(200)
+  options.source:SetPoint("TOPLEFT", 250, -12)
+  options.source:SetDefaultText("Copy settings from...")
+  options.source:SetupMenu(function(_, root)
+    for _, key in ipairs(otherCharacters()) do
+      root:CreateRadio(charName(key), function() return options.chosen == key end, function()
+        options.chosen = key
+        refreshOptions()
+        return MenuResponse and MenuResponse.CloseAll
+      end, key)
+    end
+  end)
+  options.copy = button(options, "Copy", 150, function()
+    if not options.chosen then return end
+    if not options.copyArmed then
+      options.copyArmed = true
+      options.copy:SetText("Click again to copy")
+      return
+    end
+    local key = options.chosen
+    options.chosen = nil
+    copyFrom(key)
+    changed()
+  end)
+  options.copy:SetPoint("TOPLEFT", 458, -14)
+
   options.mode = dropdown(-40, "Open at vendors:", {
     { "always", "Always" },
     { "auto", "Only when there is something to list" },
@@ -1107,29 +1206,18 @@ events:RegisterEvent("MERCHANT_CLOSED")
 events:SetScript("OnEvent", function(self, event)
   if event == "PLAYER_LOGIN" then
     VendorCheckDB = VendorCheckDB or {}
-    db = VendorCheckDB
-    -- Saved values come from a file anyone can edit, so each is checked before use.
-    local function number(value, fallback)
-      return type(value) == "number" and value == value and value or fallback
+    if type(VendorCheckDB.chars) ~= "table" then VendorCheckDB.chars = {} end
+    account, me = VendorCheckDB, UnitName("player") .. "-" .. GetRealmName()
+    if type(VendorCheckDB.chars[me]) ~= "table" then
+      -- Settings from before 1.13 sit loose in the account table; each character
+      -- starts from a copy of them, and they are left as they were.
+      local start = {}
+      for key, value in pairs(VendorCheckDB) do
+        if key ~= "chars" then start[key] = copied(value) end
+      end
+      VendorCheckDB.chars[me] = start
     end
-    db.percent = math.max(0, math.min(200, number(db.percent, 40)))
-    if type(db.never) ~= "table" then db.never = {} end
-    db.rows = math.max(MIN_ROWS, math.min(MAX_ROWS, math.floor(number(db.rows, DEFAULT_ROWS))))
-    db.minTotal = math.max(0, number(db.minTotal, DEFAULT_MINIMUM))
-    db.near = math.max(NEAR_MIN, math.min(NEAR_MAX, number(db.near, DEFAULT_NEAR)))
-    -- Up to 1.7 this was a single on/off switch.
-    if not MODES[db.mode] then db.mode = db.hidden == true and "off" or "auto" end
-    db.hidden = db.mode == "off"
-    if db.confirm ~= "valuable" then db.confirm = "always" end
-    -- Only known keys that are ticked are kept.
-    local saved = type(db.skip) == "table" and db.skip or {}
-    db.skip = {}
-    for key, ticked in pairs(saved) do
-      if SPECS[key] and ticked == true then db.skip[key] = true end
-    end
-    db.listTools = nil
-    if not SORTS[db.sortKey] then db.sortKey = nil end
-    db.sortDesc = db.sortKey ~= nil and db.sortDesc == true
+    db = checked(VendorCheckDB.chars[me])
     makeOptions()
   elseif event == "MERCHANT_SHOW" then
     merchantOpen, dismissed = true, false
