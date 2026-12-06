@@ -5,6 +5,7 @@
 ## Author: ThatBlondeGuy
 ## X-License: MIT
 ## Dependencies: Auctionator
+## OptionalDeps: Questie
 ## SavedVariables: VendorCheckDB
 ## IconTexture: Interface\Icons\INV_Misc_Coin_01
 
