@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.13.1
+
+- Characters are saved under their full name, so two with the same first name no longer
+  share settings. Existing settings carry over at the next login.
+- Character names no longer show a trailing dash.
+- **Copy settings from** has its own line on the options page, so long names fit.
+
 ## 1.13.0
 
 - Settings, ignored items and **Never list** ticks are kept for each character. Earlier

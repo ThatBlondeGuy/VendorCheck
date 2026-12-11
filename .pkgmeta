@@ -13,3 +13,4 @@ required-dependencies:
   - auctionator
 optional-dependencies:
   - questie
+  - disenchantbuddy

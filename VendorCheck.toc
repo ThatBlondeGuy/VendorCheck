@@ -1,11 +1,11 @@
 ## Interface: 16001
 ## Title: VendorCheck
 ## Notes: At a vendor, lists soulbound items, near-vendor-price items and low-value junk from your bags. /vcheck
-## Version: 1.13.0
+## Version: 1.13.1
 ## Author: ThatBlondeGuy
 ## X-License: MIT
 ## Dependencies: Auctionator
-## OptionalDeps: Questie
+## OptionalDeps: Questie, DisenchantBuddy
 ## SavedVariables: VendorCheckDB
 ## IconTexture: Interface\Icons\INV_Misc_Coin_01
 

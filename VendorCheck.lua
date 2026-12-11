@@ -761,9 +761,19 @@ function open(evenIfEmpty)
   refresh()
 end
 
+-- Forever names are a first name and a surname, and UnitName gives the surname where
+-- other clients give the realm. First names are shared, so a key needs both.
+local function fullName()
+  local first, surname = UnitName("player")
+  if type(surname) == "string" and surname ~= "" and not first:find(" ", 1, true) then
+    return first .. " " .. surname, first
+  end
+  return first, first
+end
+
 -- A character's key as shown to the player: the realm only when it differs.
 local function charName(key)
-  local name, realm = key:match("^(.-)%-(.+)$")
+  local name, realm = key:match("^(.-)%-(.*)$")
   if not name then return key end
   return realm == GetRealmName() and name or name .. " (" .. realm .. ")"
 end
@@ -860,6 +870,7 @@ function refreshOptions()
   options.status:SetText(status())
   options.title:SetText("VendorCheck: " .. charName(me))
   local others = #otherCharacters() > 0
+  options.sourceLabel:SetShown(others)
   options.source:SetShown(others)
   options.source:GenerateMenu()
   options.copy:SetShown(others and options.chosen ~= nil)
@@ -1091,10 +1102,14 @@ local function makeOptions()
     return box
   end
   -- Copying takes a choice and then two clicks, as it overwrites this character.
+  -- It has its own row, which leaves the title room for a full name.
+  options.sourceLabel = text(options, "GameFontHighlight", "LEFT")
+  options.sourceLabel:SetPoint("TOPLEFT", 16, -48)
+  options.sourceLabel:SetText("Copy settings from:")
   options.source = CreateFrame("DropdownButton", nil, options, "WowStyle1DropdownTemplate")
-  options.source:SetWidth(200)
-  options.source:SetPoint("TOPLEFT", 250, -12)
-  options.source:SetDefaultText("Copy settings from...")
+  options.source:SetWidth(270)
+  options.source:SetPoint("TOPLEFT", 176, -44)
+  options.source:SetDefaultText("Choose a character...")
   options.source:SetupMenu(function(_, root)
     for _, key in ipairs(otherCharacters()) do
       root:CreateRadio(charName(key), function() return options.chosen == key end, function()
@@ -1116,15 +1131,15 @@ local function makeOptions()
     copyFrom(key)
     changed()
   end)
-  options.copy:SetPoint("TOPLEFT", 458, -14)
+  options.copy:SetPoint("TOPLEFT", 456, -46)
 
-  options.mode = dropdown(-40, "Open at vendors:", {
+  options.mode = dropdown(-72, "Open at vendors:", {
     { "always", "Always" },
     { "auto", "Only when there is something to list" },
     { "off", "Off" } }, function() return db.mode end, chooseMode)
 
   options.status = text(options, "GameFontHighlightSmall", "LEFT", 560)
-  options.status:SetPoint("TOPLEFT", 20, -72)
+  options.status:SetPoint("TOPLEFT", 20, -104)
 
   -- A value with - and + buttons to its left; returns the value's label.
   local function setting(y, step)
@@ -1136,39 +1151,39 @@ local function makeOptions()
     value:SetPoint("TOPLEFT", 74, y - 5)
     return value
   end
-  options.rowCount = setting(-92, stepRows)
-  options.minimum = setting(-120, stepMinimum)
+  options.rowCount = setting(-124, stepRows)
+  options.minimum = setting(-152, stepMinimum)
   local hint = text(options, "GameFontHighlightSmall", "LEFT", 560)
-  hint:SetPoint("TOPLEFT", 20, -148)
+  hint:SetPoint("TOPLEFT", 20, -180)
   hint:SetText("If all you hold of an item would fetch less than this at auction, it is listed to vendor.")
-  options.near = setting(-172, stepNear)
+  options.near = setting(-204, stepNear)
   options.nearHint = text(options, "GameFontHighlightSmall", "LEFT", 560)
-  options.nearHint:SetPoint("TOPLEFT", 20, -200)
-  options.confirm = dropdown(-222, "Confirm Sell these:", {
+  options.nearHint:SetPoint("TOPLEFT", 20, -232)
+  options.confirm = dropdown(-254, "Confirm Sell these:", {
     { "always", "Always" },
     { "valuable", "Only for soulbound or blue and up" } },
     function() return db.confirm end, function(value) db.confirm = value refreshOptions() end)
   local kindsHint = text(options, "GameFontHighlightSmall", "LEFT", 560)
-  kindsHint:SetPoint("TOPLEFT", 20, -260)
+  kindsHint:SetPoint("TOPLEFT", 20, -292)
   kindsHint:SetText("To never list whole kinds of item, open Never list under VendorCheck on the left.")
 
   local heading = text(options, "GameFontNormal", "LEFT")
-  heading:SetPoint("TOPLEFT", 16, -284)
+  heading:SetPoint("TOPLEFT", 16, -316)
   heading:SetText("Ignored items (never listed or sold by VendorCheck)")
   local drop = button(options, "Drag an item here to ignore it", 360, ignoreFromCursor)
   drop:SetHeight(26)
-  drop:SetPoint("TOPLEFT", 16, -304)
+  drop:SetPoint("TOPLEFT", 16, -336)
   drop:SetScript("OnReceiveDrag", ignoreFromCursor)
 
   local scroll = CreateFrame("ScrollFrame", nil, options, "UIPanelScrollFrameTemplate")
-  scroll:SetPoint("TOPLEFT", 16, -336)
+  scroll:SetPoint("TOPLEFT", 16, -368)
   scroll:SetPoint("BOTTOMRIGHT", -30, 12) -- takes whatever height the page has
   options.list = CreateFrame("Frame", nil, scroll)
   options.list:SetSize(590, 1)
   scroll:SetScrollChild(options.list)
   options.rows, options.headings = {}, {}
   options.empty = text(options, "GameFontDisable", "LEFT")
-  options.empty:SetPoint("TOPLEFT", 20, -342)
+  options.empty:SetPoint("TOPLEFT", 20, -374)
 
   -- Two clicks, so the whole list isn't lost by accident.
   options.reset = button(options, "Reset list", 160, function()
@@ -1181,7 +1196,7 @@ local function makeOptions()
     refreshOptions()
     refresh()
   end)
-  options.reset:SetPoint("TOPLEFT", 386, -306)
+  options.reset:SetPoint("TOPLEFT", 386, -338)
   options:SetScript("OnShow", refreshOptions)
 
   category = Settings.RegisterCanvasLayoutCategory(options, "VendorCheck")
@@ -1207,13 +1222,24 @@ events:SetScript("OnEvent", function(self, event)
   if event == "PLAYER_LOGIN" then
     VendorCheckDB = VendorCheckDB or {}
     if type(VendorCheckDB.chars) ~= "table" then VendorCheckDB.chars = {} end
-    account, me = VendorCheckDB, UnitName("player") .. "-" .. GetRealmName()
-    if type(VendorCheckDB.chars[me]) ~= "table" then
+    local name, first = fullName()
+    account, me = VendorCheckDB, name .. "-" .. GetRealmName()
+    -- 1.13.0 keyed by the first name alone. Those settings are set aside rather than
+    -- dropped, so every character that shared them gets its own copy.
+    local was = first .. "-" .. GetRealmName()
+    if type(account.retired) ~= "table" then account.retired = {} end
+    if was ~= me and type(account.chars[was]) == "table" then
+      account.retired[was], account.chars[was] = account.chars[was], nil
+    end
+    if type(account.chars[me]) ~= "table" and type(account.retired[was]) == "table" then
+      account.chars[me] = copied(account.retired[was])
+    end
+    if type(account.chars[me]) ~= "table" then
       -- Settings from before 1.13 sit loose in the account table; each character
       -- starts from a copy of them, and they are left as they were.
       local start = {}
       for key, value in pairs(VendorCheckDB) do
-        if key ~= "chars" then start[key] = copied(value) end
+        if key ~= "chars" and key ~= "retired" then start[key] = copied(value) end
       end
       VendorCheckDB.chars[me] = start
     end

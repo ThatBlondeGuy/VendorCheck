@@ -38,12 +38,12 @@ and press **Copy** twice. A character appears there once it has logged in with V
 ## Requirements
 
 - [Auctionator](https://www.curseforge.com/wow/addons/auctionator) (required), with a recent scan
-- Disenchant Buddy (optional): better disenchant values
-- Questie (optional): shows its quest tooltip on the quest mark
+- [Disenchant Buddy](https://www.curseforge.com/wow/addons/disenchantbuddy) (optional): better disenchant values
+- [Questie](https://www.curseforge.com/wow/addons/questie) (optional): shows its quest tooltip on the quest mark
 
 ## Install
 
-Unzip a release into `World of Warcraft/_forever_/Interface/AddOns/` so that you have
+Install it with the CurseForge app, or unzip a release into `World of Warcraft/_forever_/Interface/AddOns/` so that you have
 `AddOns/VendorCheck/VendorCheck.toc`.
 
 ## Use

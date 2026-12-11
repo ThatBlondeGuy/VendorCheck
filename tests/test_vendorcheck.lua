@@ -55,7 +55,7 @@ end
 all={} function CreateFrame(_,name) local w=widget() all[#all+1]=w if name then _G[name]=w end events=events or w return w end
 UIParent={} MerchantFrame=widget() GameTooltip=widget() SlashCmdList={} local say=print print=function() end
 dofile(arg[1])
-who="Tester" function UnitName() return who end function GetRealmName() return "Realm" end
+who="Tester" function UnitName() return who,surname end function GetRealmName() return "Realm" end
 -- After a login, VendorCheckDB points at this character's live settings; ACCOUNT is the whole saved table.
 local function ev(e) events.scripts.OnEvent(events,e) if e=="PLAYER_LOGIN" then ACCOUNT=VendorCheckDB VendorCheckDB=ACCOUNT.chars[who.."-Realm"] end end
 VendorCheckDB={minTotal=0,confirm="valuable"}
@@ -474,11 +474,11 @@ assert(acc.percent==20 and not acc.never[12])
 who="Alpha" account(acc) assert(VendorCheckDB==alpha and alpha.percent==70 and alpha.never[12]=="A2","kept on return")
 -- a brand new user: defaults, nothing ticked, nothing to copy from
 who="Solo" local fresh=account({}) assert(VendorCheckDB.percent==40 and VendorCheckDB.rows==5 and next(VendorCheckDB.skip)==nil and next(VendorCheckDB.never)==nil)
-local o5=VendorCheckOptions o5.scripts.OnShow(o5) assert(not o5.source.shown and not o5.copy.shown and o5.title.value=="VendorCheck: Solo",o5.title.value)
+local o5=VendorCheckOptions o5.scripts.OnShow(o5) assert(not o5.sourceLabel.shown and not o5.source.shown and not o5.copy.shown and o5.title.value=="VendorCheck: Solo",o5.title.value)
 -- copying: choose, then two clicks; a true copy, applied to the open window at once
 beta.percent=10 beta.never={[13]="A3"} beta.skip={armour=true} acc.chars["Gamma-Other"]={percent=90}
 who="Alpha" account(acc) local o6=VendorCheckOptions o6.scripts.OnShow(o6)
-assert(o6.source.shown and o6.source.default=="Copy settings from..." and not o6.copy.shown and o6.source.value==nil)
+assert(o6.sourceLabel.shown and o6.source.shown and o6.source.default=="Choose a character..." and not o6.copy.shown and o6.source.value==nil)
 local labels={} for _,r in ipairs(o6.source.radios) do labels[#labels+1]=r.label end assert(table.concat(labels,",")=="Beta,Gamma (Other)",table.concat(labels,","))
 pick(o6.source,"Beta-Realm") assert(o6.copy.shown and o6.copy.value=="Copy")
 o6.copy.scripts.OnClick() assert(o6.copy.value=="Click again to copy" and ACCOUNT.chars["Alpha-Realm"].percent==70,"one click changes nothing")
@@ -497,5 +497,13 @@ local g=acc.chars["Alpha-Realm"] assert(g.percent==90 and g.rows==5 and g.mode==
 -- the never page names the character, and junk saved tables don't break login
 local pg2=VendorCheckNever pg2.scripts.OnShow(pg2)
 who="Junk" assert(pcall(account,{chars="x",never=5})) who="Junk" assert(pcall(account,{chars={["Junk-Realm"]=7,[5]="y"}})) assert(type(VendorCheckDB.never)=="table")
+VendorCheckOptions.scripts.OnShow(VendorCheckOptions)
+-- 1.13.0 keyed by first name: settings follow to the full name, and namesakes each get a copy
+local function login(t,first,last) who,surname=first,last VendorCheckDB=t events.scripts.OnEvent(events,"PLAYER_LOGIN") return VendorCheckDB end
+local a=login({percent=5,chars={["Ann-Realm"]={percent=70,never={[11]="A1"}},["Bob-Realm"]={percent=30}}},"Ann","Stone")
+local s=a.chars["Ann Stone-Realm"] assert(s and s.percent==70 and s.never[11]=="A1" and not a.chars["Ann-Realm"] and a.chars["Bob-Realm"].percent==30,"settings move")
+s.percent=80 login(a,"Ann","Reed") local r=a.chars["Ann Reed-Realm"] assert(r.percent==70 and r.never[11]=="A1" and r~=s and r.never~=s.never and s.percent==80,"namesake gets its own copy")
+login(a,"Ann","Stone") assert(a.chars["Ann Stone-Realm"].percent==80,"second login changes nothing")
+login(a,"Cat","Moss") assert(a.chars["Cat Moss-Realm"].percent==5 and a.chars["Cat Moss-Realm"].retired==nil and a.chars["Cat Moss-Realm"].chars==nil,"new character starts from the loose settings")
 VendorCheckOptions.scripts.OnShow(VendorCheckOptions)
 say("PASS")
