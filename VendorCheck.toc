@@ -4,6 +4,7 @@
 ## Version: 1.13.1
 ## Author: ThatBlondeGuy
 ## X-License: MIT
+## X-Curse-Project-ID: 1866979
 ## Dependencies: Auctionator
 ## OptionalDeps: Questie, DisenchantBuddy
 ## SavedVariables: VendorCheckDB
